@@ -1,3 +1,4 @@
+#include "CountingCard.h"
 #include <iostream>
 #include <fstream>
 #include <iomanip>
@@ -14,18 +15,6 @@
 
 using namespace std;
 
-string get_filename(string filename) {
-    size_t last_slash = filename.find_last_of("/\\");
-    if (last_slash != string::npos) {
-        filename = filename.substr(last_slash + 1);
-    }
-    size_t last_dot = filename.find_last_of(".");
-    if (last_dot != string::npos) {
-        filename = filename.substr(0, last_dot);
-    }
-    return filename;
-}
-
 string get_com_energy(const string& year) {
     if (year.substr(0, 3) == "201") return "13TeV";
     if (year.substr(0, 3) == "202") return "13p6TeV";
@@ -38,7 +27,7 @@ bool check_histogram_exists(TFile* file, const string& hist_name) {
     return (hist != nullptr);
 }
 
-int main(int argc, char* argv[]) {
+int main(int argc, char* argv[]) try {
     if (argc < 5) {
         cout << "Usage: " << argv[0] 
         << " <input root file>" << " <signal list txt file>" 
@@ -53,28 +42,31 @@ int main(int argc, char* argv[]) {
         years.push_back(year);
     }
     
+    // Load signal region
+    string signal_region(argv[3]);
+    if (signal_region != "SR_high_temp" && signal_region != "SR_low_temp") {
+        cerr << "Error: Invalid signal region" << endl;
+        return 1;
+    }
+
     // Load input file
-    string input_file(argv[1]);
-    string filename = get_filename(input_file);
+    const string input_stem = suep::input_file_stem(argv[1], years);
+    const string filename = std::filesystem::path(input_stem).filename().string();
     string aux = string(getenv("CMSSW_BASE")) + "/src/auxiliaries/";
 
     // Open the input files and check if they exist
     vector<TFile*> rootfiles(years.size());
+    vector<bool> counting_eras(years.size());
     for (size_t i = 0; i < years.size(); ++i) {
-        string filename_i = input_file;
-        size_t pos = filename_i.find(".root");
-        if (pos != string::npos) {
-            filename_i.replace(pos, 5, "_" + years[i] + ".root");
-        } else {
-            cerr << "Error: input file name does not contain '.root': " << filename_i << endl;
-            return 1;
-        }
+        const string filename_i = input_stem + "_" + years[i] + ".root";
         cout << "Opening input file: " << filename_i << endl;
         rootfiles[i] = TFile::Open(filename_i.c_str());
         if (!rootfiles[i] || rootfiles[i]->IsZombie()) {
             cerr << "Error: Unable to open input file: " << filename_i << endl;
             return 1;
         }
+        const string era = get_com_energy(years[i]) + "_" + years[i];
+        counting_eras[i] = suep::has_counting_regions(*rootfiles[i], era, signal_region);
     }
 
     // Load signal list
@@ -86,19 +78,11 @@ int main(int argc, char* argv[]) {
     }
     vector<string> signals;
     string line;
-    while (getline(file, line)) {
+    while (file >> line) {
         signals.push_back(line);
     }
     file.close();
 
-    // Load signal region
-    string signal_region(argv[3]);
-    if (signal_region != "SR_high_temp" && signal_region != "SR_low_temp") {
-        cerr << "Error: Invalid signal region" << endl;
-        return 1;
-    }
-
-    string com_energy = "";
     for (auto signal : signals) {
         ch::CombineHarvester cb;
 
@@ -276,24 +260,18 @@ int main(int argc, char* argv[]) {
             cb, "k_DY_13p6TeV", "rateParam", ch::syst::SystMap<>::init(1.0)
         );
         
+        bool needs_shape_file = false;
         for (size_t i = 0; i < years.size(); ++i) {
             string era = get_com_energy(years[i]) + "_" + years[i];
 
-            // Check if the histogram exists in the input file
-            string hist_name = "CR_QCD_" + era + "/" + signal + "_" + era;
-            if (!check_histogram_exists(rootfiles[i], hist_name)) {
-                cerr << "Warning: Histogram " << hist_name << " does not exist in file: " 
-                     << rootfiles[i]->GetName() << "\tSkipping..." << endl;
+            if (cb.cp().era({era}).bin_set().empty()) continue;
+            if (counting_eras[i]) {
+                suep::fill_counting_era(cb, *rootfiles[i], era);
                 continue;
             }
-
-            cb.cp().backgrounds().era({era}).ExtractShapes(
-                aux + "input/" + filename + "_" + years[i] + ".root",
-                "$BIN/$PROCESS_" + era,
-                "$BIN/$PROCESS_$SYSTEMATIC_" + era
-            );
-            cb.cp().signals().era({era}).ExtractShapes(
-                aux + "input/" + filename + "_" + years[i] + ".root",
+            needs_shape_file = true;
+            cb.cp().era({era}).ExtractShapes(
+                rootfiles[i]->GetName(),
                 "$BIN/$PROCESS_" + era,
                 "$BIN/$PROCESS_$SYSTEMATIC_" + era
             );
@@ -303,16 +281,14 @@ int main(int argc, char* argv[]) {
             cb.cp().bin({signal_region + string("_") + era}).SetAutoMCStats(cb, 0);
         }
 
-        // Output file name
-        string output_name = filename + "_" + signal;
-                
-        // Write datacard for this mass point
-        TFile output((aux + "cards/" + output_name + "_Run3_13p6TeV.root").c_str(), "RECREATE");
-        cb.WriteDatacard((aux + "cards/" + output_name + "_Run3_13p6TeV.txt"), output);
-        output.Close();
-        
+        const string card = aux + "cards/" + filename + "_" + signal + "_Run3_13p6TeV";
+        suep::write_card(cb, card, needs_shape_file);
+
         cout << ">> Created datacard for signal point: " << signal << endl;
     }
     
     return 0;
+} catch (const std::exception& error) {
+    cerr << "Error: " << error.what() << endl;
+    return 1;
 }

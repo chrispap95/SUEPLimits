@@ -2,6 +2,8 @@
 <bin file="SUEP_autoMCStats_Run3.cpp" name="SUEP_autoMCStats_Run3"></bin>
 <bin file="SUEP_manualMCStats_Run2.cpp" name="SUEP_manualMCStats_Run2"></bin>
 <bin file="SUEP_manualMCStats_Run3.cpp" name="SUEP_manualMCStats_Run3"></bin>
-<bin file="SUEP_hybridMCStats_Run2.cpp" name="SUEP_hybridMCStats_Run2"></bin>
-<bin file="SUEP_hybridMCStats_Run3.cpp" name="SUEP_hybridMCStats_Run3"></bin>
+<bin file="SUEP_hybridMCStats_Run2.cpp HybridMCStatsRun2.cc" name="SUEP_hybridMCStats_Run2"></bin>
+<bin file="SUEP_autoMCStatsCR_Run2.cpp HybridMCStatsRun2.cc" name="SUEP_autoMCStatsCR_Run2"></bin>
+<bin file="SUEP_hybridMCStats_Run3.cpp HybridMCStatsRun3.cc" name="SUEP_hybridMCStats_Run3"></bin>
+<bin file="SUEP_autoMCStatsCR_Run3.cpp HybridMCStatsRun3.cc" name="SUEP_autoMCStatsCR_Run3"></bin>
 <use name="CombineHarvester/CombineTools"/>
